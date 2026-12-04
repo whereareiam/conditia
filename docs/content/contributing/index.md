@@ -11,6 +11,14 @@ description: Build, test and change Conditia.
 
 The build uses a Java 21 toolchain; Gradle downloads one when the machine has none. Versions of dependencies live in `gradle/libs.versions.toml`, shared build conventions in `build-logic/` (`module-java`, `module-api`, `packaging-publication`).
 
+The version of every artifact comes from the `VERSION` environment variable:
+
+```bash
+VERSION=0.1.0-local ./gradlew publishToMavenLocal
+```
+
+Without `VERSION`, the build is a development build of the next release, worked out from git in the form a development build in CI takes: the next patch of the last release tag, the commits since and the commit, such as `0.1.1-dev.3+1a2b3c4`. Like a build from CI, it orders above every earlier release and below the release itself; CI may name a higher next release, from the labels of the merged pull requests, which git does not know. A development build is started by hand from the Actions tab and publishes its version, such as `0.2.0-dev.17+1a2b3c4`, to the registry and as a GitHub pre-release of that name.
+
 ## Modules
 
 | Module | Holds |
