@@ -11,7 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import me.whereareiam.conditia.model.Requirements;
-import me.whereareiam.configura.ConfiguraFeature;
+import me.whereareiam.configura.feature.ConfiguraFeature;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;

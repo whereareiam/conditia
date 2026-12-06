@@ -9,7 +9,7 @@ lombok = "1.18.42"
 
 # general
 annotations = "26.0.1"
-configura = "dev-ff0a18a"
+configura = "3.0.0-dev.11+7f2f326"
 jackson = "2.20.0"
 chassis = "dev-c97206f"
 snakeyaml = "2.5"
