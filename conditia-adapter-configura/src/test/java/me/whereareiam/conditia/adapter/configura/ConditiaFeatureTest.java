@@ -1,5 +1,7 @@
 package me.whereareiam.conditia.adapter.configura;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import me.whereareiam.conditia.ConditionType;
 import me.whereareiam.conditia.Conditions;
 import me.whereareiam.conditia.common.ConditionsOptions;
@@ -56,6 +58,14 @@ class ConditiaFeatureTest {
 				.passed();
 
 		assertTrue(passed);
+	}
+
+	@Test
+	void requirements_AreReadFromATreeALibraryHolds() throws Exception {
+		JsonNode tree = new ObjectMapper().readTree("[{\"permission\": \"chat.staff\"}]");
+
+		assertEquals(read("requires:\n  - permission: chat.staff").requires, ConditiaFeature.requirements(tree));
+		assertEquals(Requirements.none(), ConditiaFeature.requirements(null));
 	}
 
 	@Test
