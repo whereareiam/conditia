@@ -39,6 +39,11 @@ final class DefaultDeferredPlace extends BoundPlace implements DeferredPlace {
 	}
 
 	@Override
+	public @NotNull SequencedMap<String, String> conditions() {
+		return super.conditions();
+	}
+
+	@Override
 	public void close() {
 		forget();
 	}

@@ -84,8 +84,17 @@ abstract sealed class BoundPlace permits DefaultDeferredPlace, DefaultPlace {
 	}
 
 	SequencedMap<String, String> wording() {
+		return read(Check::wording);
+	}
+
+	SequencedMap<String, String> conditions() {
+		return read(Check::conditions);
+	}
+
+	// What the bound check holds, by path; nothing while the place cannot be bound.
+	private SequencedMap<String, String> read(Function<Check, SequencedMap<String, String>> reading) {
 		return switch (binding) {
-			case Binding.Bound current -> Collections.unmodifiableSequencedMap(Check.wording(current.check()));
+			case Binding.Bound current -> Collections.unmodifiableSequencedMap(reading.apply(current.check()));
 			case Binding.Unbound ignored -> Collections.unmodifiableSequencedMap(new LinkedHashMap<>());
 		};
 	}

@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.SequencedMap;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 
 /**
  * Requirements bound to a place: which types run, with which settings and parts, combined as the config says.
@@ -23,22 +24,39 @@ public sealed interface Check permits Check.All, Check.Any, Check.Not, Check.Tes
 	 */
 	static @NotNull SequencedMap<String, String> wording(@NotNull Check check) {
 		SequencedMap<String, String> texts = new LinkedHashMap<>();
-		collect(check, texts);
+		each(check, part -> {
+			if (part instanceof Worded worded) worded.wording().forEach((word, text) -> texts.put(worded.path() + "." + word, text));
+		});
 
 		return texts;
 	}
 
-	private static void collect(Check check, SequencedMap<String, String> texts) {
+	/**
+	 * The conditions the check runs, by the path of each, such as {@code chat.requires[0].permission}, in the config's
+	 * order.
+	 *
+	 * @param check the check
+	 * @return the types' names as configs use them
+	 */
+	static @NotNull SequencedMap<String, String> conditions(@NotNull Check check) {
+		SequencedMap<String, String> types = new LinkedHashMap<>();
+		each(check, part -> {
+			if (part instanceof Test test) types.put(test.path(), test.condition());
+		});
+
+		return types;
+	}
+
+	// Visits the check and every check inside it, in the config's order.
+	private static void each(Check check, Consumer<Check> visitor) {
+		visitor.accept(check);
 		switch (check) {
-			case All all -> all.checks().forEach(each -> collect(each, texts));
-			case Any any -> any.checks().forEach(each -> collect(each, texts));
-			case Not not -> collect(not.check(), texts);
+			case All all -> all.checks().forEach(part -> each(part, visitor));
+			case Any any -> any.checks().forEach(part -> each(part, visitor));
+			case Not not -> each(not.check(), visitor);
 			case Test ignored -> {
 			}
-			case Worded worded -> {
-				worded.wording().forEach((word, text) -> texts.put(worded.path() + "." + word, text));
-				collect(worded.check(), texts);
-			}
+			case Worded worded -> each(worded.check(), visitor);
 		}
 	}
 

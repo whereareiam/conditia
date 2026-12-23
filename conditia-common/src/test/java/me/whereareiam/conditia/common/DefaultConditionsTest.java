@@ -452,6 +452,31 @@ class DefaultConditionsTest {
 	}
 
 	@Test
+	void place_ListsTheConditionsItChecks_ByTheirPaths_ThroughNamedLists() {
+		conditions.name("staff", yaml("- permission: chat.mod"));
+		DeferredPlace place = deferred("""
+				- not: { any: [permission: chat.admin, audience: staff] }
+				- recipient:
+				    - nearby: 10
+				      denied: "Too far."
+				""");
+
+		assertEquals(List.of(Map.entry("chat.requires[0].not.any[0].permission", "permission"),
+						Map.entry("chat.requires[0].not.any[1].audience[0].permission", "permission"),
+						Map.entry("chat.requires[1].recipient[0].nearby", "nearby")),
+				List.copyOf(place.conditions().entrySet()));
+	}
+
+	@Test
+	void place_ThatCannotBeBound_ListsNoConditions() {
+		conditions.name("staff", yaml("- permission: chat.mod"));
+		DeferredPlace place = deferred("- audience: staff");
+		conditions.forget("staff");
+
+		assertEquals(Map.of(), place.conditions());
+	}
+
+	@Test
 	void wording_ThatIsNoText_CannotBeBound() {
 		ConditionException exception = assertThrows(ConditionException.class, () -> deferred("- permission: chat.global\n  denied: [a, b]"));
 
