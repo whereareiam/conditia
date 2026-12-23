@@ -11,7 +11,7 @@ lombok = "1.18.42"
 annotations = "26.0.1"
 configura = "3.0.0-dev.11+7f2f326"
 jackson = "2.20.0"
-chassis = "dev-c97206f"
+chassis = "0.0.1-dev.37+c03ad26"
 snakeyaml = "2.5"
 
 # testing
