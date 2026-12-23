@@ -71,6 +71,10 @@ requires:
 - The text of a line inside a `not` is not reported when the `not` fails, since the line held.
 - A word's value is a text; what it means, such as a reference to a phrase in the host's files, is the host's. `place.wording()` lists every text by its path (`chat.requires[1].hint`), so a host can check at startup what they refer to.
 
+## What a place checks
+
+`place.conditions()` lists the conditions a place checks, the types' names by their paths (`roles.member.when[0].shop:owns`), with those inside an `any`, a `not`, a part's block and the named lists it refers to. A host whose answer has effects that last, such as a role, reads from it when to check again. It is empty while the place cannot be bound.
+
 ## Named lists
 
 A host that wants reusable lists gives Conditia its word for them and registers them by name:

@@ -39,6 +39,16 @@ public interface DeferredPlace extends AutoCloseable {
 	@NotNull SequencedMap<String, String> wording();
 
 	/**
+	 * The conditions the requirements check, by the path of each, such as {@code chat.requires[0].permission}, in the
+	 * config's order: the types' names as configs use them, also of those inside an {@code any}, a {@code not}, a part's
+	 * block and the named lists the requirements refer to. A host reads from them what an answer depends on, such as
+	 * when to check again. Empty while the place cannot be bound.
+	 *
+	 * @return the types' names by the conditions' paths
+	 */
+	@NotNull SequencedMap<String, String> conditions();
+
+	/**
 	 * Forgets the place, so it is no longer bound again. A host closes the places of a config it reloads.
 	 */
 	@Override

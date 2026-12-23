@@ -38,6 +38,11 @@ final class DefaultPlace extends BoundPlace implements Place {
 	}
 
 	@Override
+	public @NotNull SequencedMap<String, String> conditions() {
+		return super.conditions();
+	}
+
+	@Override
 	public void close() {
 		forget();
 	}
