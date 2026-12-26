@@ -56,6 +56,36 @@ public final class CooldownCondition implements ConditionType.Single<Member, Coo
 
 A type that takes no settings returns `NoSettings.class`; its value then names the parts.
 
+The Configura adapter reads the values of an enum in any case, so `on: server` fills `SERVER`.
+
+### Settings that depend on who is checked
+
+Settings may hold `requires` lists of their own, as `Requirements`, that choose other settings for whoever meets them, such as another duration of a cooldown. The type names them in `alternatives`, and its `holds` and `record` are handed the settings that count:
+
+```yaml
+- cooldown:
+    duration: 30s
+    durations:
+      - requires: [ { permission: vip } ]
+        duration: 3s
+```
+
+```java
+public record Settings(Duration duration, List<Other> durations) {}
+public record Other(Requirements requires, Duration duration) {}
+
+public List<Alternative<Settings>> alternatives(Settings settings) {
+    return IntStream.range(0, settings.durations().size())
+            .mapToObj(index -> {
+                Other other = settings.durations().get(index);
+                return Alternative.of("durations[" + index + "].requires", other.requires(), new Settings(other.duration(), List.of()));
+            })
+            .toList();
+}
+```
+
+The last alternative whose list holds counts, and the settings themselves when none does. A list is bound with its condition and is about the same part, so a mistake in it stops startup with its path, such as `chats.global.requires[0].cooldown.durations[0].requires[0].permission`. It only chooses: its conditions record nothing, their texts are never reported, and one that throws makes the condition broken.
+
 ## Outcomes and reasons
 
 `holds` answers with `Outcome.pass()`, `Outcome.fail()` or `Outcome.fail(reason)`; `Outcome.when(boolean)` covers a plain yes or no. `Outcome.pass(reason)` says why a condition holds: a `not` around it fails with that reason, so `not: { world: nether }` can tell a player they are in the nether rather than only that a `not` failed. A deferred type returns its service's stage, or `outcome.completed()` when it can sometimes decide at once. A type that throws, or whose stage completes exceptionally, makes the check broken, which denies.

@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 /**
  * Requirements bound to a place: which types run, with which settings and parts, combined as the config says.
  */
-public sealed interface Check permits Check.All, Check.Any, Check.Not, Check.Test, Check.Worded {
+public sealed interface Check permits Check.All, Check.Any, Check.Choice, Check.Not, Check.Test, Check.Worded {
 	/**
 	 * The texts the check's lines carry, by the path of each, such as {@code chat.requires[0].denied}, in the
 	 * config's order.
@@ -53,6 +53,10 @@ public sealed interface Check permits Check.All, Check.Any, Check.Not, Check.Tes
 		switch (check) {
 			case All all -> all.checks().forEach(part -> each(part, visitor));
 			case Any any -> any.checks().forEach(part -> each(part, visitor));
+			case Choice choice -> {
+				each(choice.otherwise(), visitor);
+				choice.options().forEach(option -> each(option.requires(), visitor));
+			}
 			case Not not -> each(not.check(), visitor);
 			case Test ignored -> {
 			}
@@ -76,6 +80,25 @@ public sealed interface Check permits Check.All, Check.Any, Check.Not, Check.Tes
 	 * @param checks the checks in order
 	 */
 	record Any(@NotNull String path, @NotNull List<Part<?>> parts, @NotNull List<Check> checks) implements Check {
+	}
+
+	/**
+	 * A condition whose settings depend on who is checked: the last option whose list holds runs, or else the
+	 * condition with its own settings.
+	 *
+	 * @param options   the options in the config's order
+	 * @param otherwise the condition with its own settings
+	 */
+	record Choice(@NotNull List<Option> options, @NotNull Test otherwise) implements Check {
+	}
+
+	/**
+	 * One option of a {@link Choice}.
+	 *
+	 * @param requires the list that must hold
+	 * @param test     the condition with the settings the option has instead
+	 */
+	record Option(@NotNull Check requires, @NotNull Test test) {
 	}
 
 	/**

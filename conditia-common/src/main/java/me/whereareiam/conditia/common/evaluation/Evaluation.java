@@ -22,6 +22,9 @@ import java.util.concurrent.CompletionStage;
  *
  * <p>A check that holds remembers the condition that decided it, with the reason its type gave on passing, so a
  * {@code not} around it fails with that condition and reason rather than with itself.</p>
+ *
+ * <p>A list that chooses a condition's settings decides nothing itself, so what its conditions record is not
+ * recorded; the condition with the chosen settings is.</p>
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Evaluation {
@@ -73,6 +76,15 @@ public final class Evaluation {
 
 				yield any.checks().size() == 1 ? last : failed(any);
 			}
+			case Check.Choice choice -> {
+				for (Check.Option option : choice.options().reversed()) {
+					Result chosen = immediately(option.requires(), situation);
+					if (chosen instanceof Result.Held) yield immediately(option.test(), situation);
+					if (!failed(chosen)) yield chosen;
+				}
+
+				yield immediately(choice.otherwise(), situation);
+			}
 			case Check.Not not -> negate(not, immediately(not.check(), situation));
 			case Check.Test test -> switch (test.run()) {
 				case Check.Immediate immediate -> immediate(test, immediate, situation);
@@ -88,6 +100,7 @@ public final class Evaluation {
 		return switch (check) {
 			case Check.All all -> all(all, 0, HELD, List.of(), situation);
 			case Check.Any any -> any(any, 0, HELD, situation);
+			case Check.Choice choice -> choice(choice, choice.options().size() - 1, situation);
 			case Check.Not not -> eventually(not.check(), situation).thenApply(result -> negate(not, result));
 			case Check.Test test -> switch (test.run()) {
 				case Check.Immediate immediate -> CompletableFuture.completedStage(immediate(test, immediate, situation));
@@ -124,6 +137,18 @@ public final class Evaluation {
 		return eventually(checks.get(index), situation).thenCompose(result -> failed(result)
 				? any(any, index + 1, result, situation)
 				: CompletableFuture.completedStage(result));
+	}
+
+	private static CompletionStage<Result> choice(Check.Choice choice, int index, Situation situation) {
+		if (index < 0) return eventually(choice.otherwise(), situation);
+
+		Check.Option option = choice.options().get(index);
+
+		return eventually(option.requires(), situation).thenCompose(result -> {
+			if (failed(result)) return choice(choice, index - 1, situation);
+
+			return result instanceof Result.Held ? eventually(option.test(), situation) : CompletableFuture.completedStage(result);
+		});
 	}
 
 	private static Result worded(Check.Worded worded, Result result) {
