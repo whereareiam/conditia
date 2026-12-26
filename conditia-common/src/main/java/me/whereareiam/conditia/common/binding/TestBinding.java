@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import me.whereareiam.conditia.ConditionType;
 import me.whereareiam.conditia.SettingsReader;
 import me.whereareiam.conditia.exception.ConditionException;
+import me.whereareiam.conditia.model.Alternative;
 import me.whereareiam.conditia.model.Line;
 import me.whereareiam.conditia.model.Node;
 import me.whereareiam.conditia.model.NoSettings;
@@ -12,6 +13,7 @@ import me.whereareiam.conditia.model.Situation;
 import me.whereareiam.conditia.result.Outcome;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -22,49 +24,78 @@ import java.util.List;
 @RequiredArgsConstructor
 final class TestBinding {
 	private final SettingsReader reader;
+	private final Lists lists;
 
-	<S> Check bind(String path, String name, ConditionType<S> type, Node value, Focus focus, PartChoice choice, Timing timing) {
-		if (timing == Timing.IMMEDIATE && type instanceof ConditionType.Deferred<S>)
+	/**
+	 * Binds a condition: its settings, the parts it is about, and the lists that choose other settings.
+	 *
+	 * @param path  the condition's path
+	 * @param name  the type's name as configs use it
+	 * @param type  the type
+	 * @param value the condition's value
+	 * @param focus where binding stands
+	 * @param scope the place it is bound to
+	 * @return the bound condition
+	 */
+	<S> Check bind(String path, String name, ConditionType<S> type, Node value, Focus focus, Scope scope) {
+		if (scope.timing() == Timing.IMMEDIATE && type instanceof ConditionType.Deferred<S>)
 			throw new ConditionException(path, "`" + name + "` answers later, and this place needs its answer at once");
 
 		Written written = type.settings() == NoSettings.class ? partsOnly(path, value) : written(path, value);
 		S settings = settings(path, type, written.settings());
+		Bound<S> bound = bound(path, name, type, written, focus, scope.choice());
 
+		Check.Test own = bound.with(settings);
+		List<Check.Option> options = new ArrayList<>();
+		for (Alternative<S> alternative : type.alternatives(settings)) {
+			Check requires = lists.bind(path + "." + alternative.getPath(), alternative.getRequires().getConditions(), about(own, focus), scope);
+			options.add(new Check.Option(requires, bound.with(alternative.getSettings())));
+		}
+
+		return options.isEmpty() ? own : new Check.Choice(List.copyOf(options), own);
+	}
+
+	// The list of a condition about one part is about that part, whatever block or `of` named it.
+	private static Focus about(Check.Test test, Focus focus) {
+		return test.parts().size() == 1 ? focus.about(test.parts().getFirst()) : focus;
+	}
+
+	private static <S> Bound<S> bound(String path, String name, ConditionType<S> type, Written written, Focus focus, PartChoice choice) {
 		return switch (type) {
 			case ConditionType.Plain<S> plain -> {
 				noParts(path, name, written);
 
-				yield new Check.Test(path, name, List.of(), (Check.Immediate) situation -> plain.holds(settings));
+				yield settings -> new Check.Test(path, name, List.of(), (Check.Immediate) situation -> plain.holds(settings));
 			}
 			case ConditionType.Single<?, S> single -> {
 				Part<?> part = choice.single(path, single.subject(), written.of(), focus);
 
-				yield new Check.Test(path, name, List.of(part), single(single, settings, part));
+				yield settings -> new Check.Test(path, name, List.of(part), single(single, settings, part));
 			}
 			case ConditionType.Pair<?, ?, S> pair -> {
 				List<Part<?>> parts = choice.pair(path, pair.first(), pair.second(), written.of(), focus);
 
-				yield new Check.Test(path, name, parts, pair(pair, settings, parts));
+				yield settings -> new Check.Test(path, name, parts, pair(pair, settings, parts));
 			}
 			case ConditionType.Recording<?, S> recording -> {
 				Part<?> part = choice.single(path, recording.subject(), written.of(), focus);
 
-				yield new Check.Test(path, name, List.of(part), recording(recording, settings, part, Line.of(path)));
+				yield settings -> new Check.Test(path, name, List.of(part), recording(recording, settings, part, Line.of(path)));
 			}
 			case ConditionType.Deferred.Plain<S> plain -> {
 				noParts(path, name, written);
 
-				yield new Check.Test(path, name, List.of(), (Check.Deferred) situation -> plain.holds(settings));
+				yield settings -> new Check.Test(path, name, List.of(), (Check.Deferred) situation -> plain.holds(settings));
 			}
 			case ConditionType.Deferred.Single<?, S> single -> {
 				Part<?> part = choice.single(path, single.subject(), written.of(), focus);
 
-				yield new Check.Test(path, name, List.of(part), single(single, settings, part));
+				yield settings -> new Check.Test(path, name, List.of(part), single(single, settings, part));
 			}
 			case ConditionType.Deferred.Pair<?, ?, S> pair -> {
 				List<Part<?>> parts = choice.pair(path, pair.first(), pair.second(), written.of(), focus);
 
-				yield new Check.Test(path, name, parts, pair(pair, settings, parts));
+				yield settings -> new Check.Test(path, name, parts, pair(pair, settings, parts));
 			}
 		};
 	}
@@ -157,5 +188,21 @@ final class TestBinding {
 	}
 
 	private record Written(List<String> of, Node settings) {
+	}
+
+	/**
+	 * A condition whose parts are chosen, waiting for the settings it runs with.
+	 */
+	@FunctionalInterface
+	private interface Bound<S> {
+		Check.Test with(S settings);
+	}
+
+	/**
+	 * Binds a list a condition's settings hold.
+	 */
+	@FunctionalInterface
+	interface Lists {
+		Check bind(String path, Node list, Focus focus, Scope scope);
 	}
 }

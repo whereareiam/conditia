@@ -33,6 +33,7 @@ class DefaultConditionsTest {
 	private static final Player RECIPIENT = new Player("recipient", Set.of("chat.receive"), 40);
 
 	private final Chat.Once once = new Chat.Once();
+	private final Chat.Quota quota = new Chat.Quota();
 	private Conditions conditions;
 
 	@BeforeEach
@@ -52,6 +53,7 @@ class DefaultConditionsTest {
 		conditions.register(new Chat.Faulty());
 		conditions.register(new Chat.Closed());
 		conditions.register(once);
+		conditions.register(quota);
 	}
 
 	@Test
@@ -275,6 +277,73 @@ class DefaultConditionsTest {
 		passed.record();
 
 		assertEquals(Set.of("sender@chat.requires[0].once", "recipient@chat.requires[1].recipient[0].once"), once.used);
+	}
+
+	@Test
+	void alternative_WhoseListHolds_GivesTheSettings_AndTheLastOneCounts() {
+		Place none = place("- quota: { uses: 0, others: [{ requires: [permission: chat.admin], uses: 1 }] }");
+		Place last = place("""
+				- quota:
+				    uses: 0
+				    others:
+				      - { requires: [permission: chat.global], uses: 0 }
+				      - { requires: [permission: chat.global], uses: 1 }
+				      - { requires: [permission: chat.admin], uses: 0 }
+				""");
+
+		assertFailed("chat.requires[0].quota", "quota", check(none));
+		assertTrue(check(last).passed());
+	}
+
+	@Test
+	void alternative_RecordsOnTheConditionsLine_WithoutWhatItsListRecords() {
+		Place place = place("- quota: { uses: 0, others: [{ requires: [once:], uses: 1 }] }");
+
+		Verdict.Passed passed = assertInstanceOf(Verdict.Passed.class, check(place));
+		passed.record();
+
+		assertEquals(Map.of("sender@chat.requires[0].quota", 1), quota.used);
+		assertEquals(Set.of(), once.used);
+		assertFailed("chat.requires[0].quota", "quota", check(place));
+	}
+
+	@Test
+	void alternative_AsksAboutTheConditionsPart() {
+		assertTrue(check("- recipient: [quota: { uses: 0, others: [{ requires: [permission: chat.receive], uses: 1 }] }]").passed());
+		assertTrue(check("- quota: { uses: 0, of: recipient, others: [{ requires: [permission: chat.receive], uses: 1 }] }").passed());
+	}
+
+	@Test
+	void alternative_AtAPlaceThatWaits_TakesATypeThatAnswersLater() {
+		DeferredPlace place = deferred("- quota: { uses: 0, others: [{ requires: [not: { owns: vip }], uses: 1 }] }");
+
+		assertTrue(check(place).passed());
+	}
+
+	@Test
+	void alternative_WhoseListCannotBeBound_NamesItsPath() {
+		ConditionException exception = assertThrows(ConditionException.class, () ->
+				place("- quota: { uses: 0, others: [{ requires: [verified: true], uses: 1 }] }"));
+
+		assertEquals("chat.requires[0].quota.others[0].requires[0].verified", exception.getPath());
+	}
+
+	@Test
+	void alternative_WhoseListIsBroken_BreaksTheCondition() {
+		Verdict atOnce = check(place("- quota: { uses: 1, others: [{ requires: [faulty:], uses: 1 }] }"));
+		Verdict later = check("- quota: { uses: 1, others: [{ requires: [broken: true], uses: 1 }] }");
+
+		assertEquals("chat.requires[0].quota.others[0].requires[0].faulty", assertInstanceOf(Verdict.Broken.class, atOnce).path());
+		assertEquals("chat.requires[0].quota.others[0].requires[0].broken", assertInstanceOf(Verdict.Broken.class, later).path());
+	}
+
+	@Test
+	void alternative_ListsItsConditionsWithTheCondition() {
+		DeferredPlace place = deferred("- quota: { uses: 0, others: [{ requires: [permission: chat.global], uses: 1 }] }");
+
+		assertEquals(List.of(Map.entry("chat.requires[0].quota", "quota"),
+						Map.entry("chat.requires[0].quota.others[0].requires[0].permission", "permission")),
+				List.copyOf(place.conditions().entrySet()));
 	}
 
 	@Test

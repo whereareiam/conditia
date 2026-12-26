@@ -41,7 +41,7 @@ public final class Binder {
 		this.snapshot = snapshot;
 		this.word = word;
 		this.words = words;
-		this.tests = new TestBinding(reader);
+		this.tests = new TestBinding(reader, this::list);
 	}
 
 	/**
@@ -147,6 +147,7 @@ public final class Binder {
 			case Check.All all -> all.checks().forEach(each -> collect(each, parts));
 			case Check.Any any -> parts.addAll(any.parts());
 			case Check.Worded worded -> collect(worded.check(), parts);
+			case Check.Choice choice -> parts.addAll(choice.otherwise().parts());
 			case Check.Not not -> parts.addAll(not.parts());
 			case Check.Test test -> parts.addAll(test.parts());
 		}
@@ -163,7 +164,7 @@ public final class Binder {
 		if (part.isPresent()) return list(path, value, focus.about(part.get()), scope);
 
 		return Optional.ofNullable(snapshot.types().get(key))
-				.map(type -> tests.bind(path, key, type, value, focus, scope.choice(), scope.timing()))
+				.map(type -> tests.bind(path, key, type, value, focus, scope))
 				.orElseThrow(() -> new ConditionException(path, "no condition type or part is named `" + key + "`"));
 	}
 
@@ -176,8 +177,5 @@ public final class Binder {
 		if (focus.lists().contains(name)) throw new ConditionException(path, "the " + key + " `" + name + "` refers to itself");
 
 		return list(path, list.getConditions(), focus.enter(name), scope);
-	}
-
-	private record Scope(List<Part<?>> parts, PartChoice choice, Timing timing) {
 	}
 }
