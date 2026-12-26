@@ -24,6 +24,8 @@ import java.util.stream.Collectors;
  * {@link ConditionException} naming the config path.
  */
 public final class Binder {
+	private static final String WHEN = "when";
+
 	private final Snapshot snapshot;
 	private final Optional<String> word;
 	private final Set<String> words;
@@ -41,7 +43,7 @@ public final class Binder {
 		this.snapshot = snapshot;
 		this.word = word;
 		this.words = words;
-		this.tests = new TestBinding(reader, this::list);
+		this.tests = new TestBinding(reader);
 	}
 
 	/**
@@ -93,15 +95,19 @@ public final class Binder {
 		SequencedMap<String, String> wording = new LinkedHashMap<>();
 		List<Map.Entry<String, Node>> conditions = new ArrayList<>();
 		mapping.entries().forEach((key, value) -> {
+			if (key.equals(WHEN)) return;
+
 			if (words.contains(key)) wording.put(key, text(path + "." + key, value));
 			else conditions.add(Map.entry(key, value));
 		});
-		if (conditions.size() != 1) throw new ConditionException(path, "a condition is one `name: value` entry" + wordsHint());
+		if (conditions.size() != 1) throw new ConditionException(path, "a condition is one `name: value` entry" + extrasHint());
 
 		Map.Entry<String, Node> entry = conditions.getFirst();
 		Check check = condition(path + "." + entry.getKey(), entry, focus, scope);
+		Check line = wording.isEmpty() ? check : new Check.Worded(path, wording, check);
+		Node when = mapping.entries().get(WHEN);
 
-		return wording.isEmpty() ? check : new Check.Worded(path, wording, check);
+		return when == null ? line : new Check.When(list(path + "." + WHEN, when, focus, scope), line);
 	}
 
 	private static String text(String path, Node value) {
@@ -110,10 +116,10 @@ public final class Binder {
 		throw new ConditionException(path, "expected a text");
 	}
 
-	private String wordsHint() {
-		if (words.isEmpty()) return "";
+	private String extrasHint() {
+		if (words.isEmpty()) return ", with a `when` if it does not count for everyone";
 
-		return ", with texts under " + words.stream().sorted().map(each -> "`" + each + "`").collect(Collectors.joining(", "));
+		return ", with a `when` if it does not count for everyone, and texts under " + words.stream().sorted().map(each -> "`" + each + "`").collect(Collectors.joining(", "));
 	}
 
 	private Check condition(String at, Map.Entry<String, Node> entry, Focus focus, Scope scope) {
@@ -146,8 +152,8 @@ public final class Binder {
 		switch (check) {
 			case Check.All all -> all.checks().forEach(each -> collect(each, parts));
 			case Check.Any any -> parts.addAll(any.parts());
+			case Check.When when -> collect(when.check(), parts);
 			case Check.Worded worded -> collect(worded.check(), parts);
-			case Check.Choice choice -> parts.addAll(choice.otherwise().parts());
 			case Check.Not not -> parts.addAll(not.parts());
 			case Check.Test test -> parts.addAll(test.parts());
 		}
@@ -164,7 +170,7 @@ public final class Binder {
 		if (part.isPresent()) return list(path, value, focus.about(part.get()), scope);
 
 		return Optional.ofNullable(snapshot.types().get(key))
-				.map(type -> tests.bind(path, key, type, value, focus, scope))
+				.map(type -> tests.bind(path, key, type, value, focus, scope.choice(), scope.timing()))
 				.orElseThrow(() -> new ConditionException(path, "no condition type or part is named `" + key + "`"));
 	}
 
@@ -177,5 +183,8 @@ public final class Binder {
 		if (focus.lists().contains(name)) throw new ConditionException(path, "the " + key + " `" + name + "` refers to itself");
 
 		return list(path, list.getConditions(), focus.enter(name), scope);
+	}
+
+	private record Scope(List<Part<?>> parts, PartChoice choice, Timing timing) {
 	}
 }

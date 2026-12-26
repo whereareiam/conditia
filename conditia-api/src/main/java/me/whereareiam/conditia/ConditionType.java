@@ -1,12 +1,10 @@
 package me.whereareiam.conditia;
 
-import me.whereareiam.conditia.model.Alternative;
 import me.whereareiam.conditia.model.Line;
 import me.whereareiam.conditia.result.Outcome;
 import me.whereareiam.conditia.result.Reason;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
@@ -72,22 +70,6 @@ public sealed interface ConditionType<S> permits ConditionType.Plain, ConditionT
 	 */
 	default @NotNull Optional<String> main() {
 		return Optional.empty();
-	}
-
-	/**
-	 * Other settings a condition uses for whoever meets a list of conditions its settings hold, such as a shorter
-	 * duration for some players. The list is bound with the condition, at the same place and about the condition's
-	 * part, so a mistake in it stops startup with its path; the type is handed the settings that count and never
-	 * checks a list itself.
-	 *
-	 * <p>The last alternative whose list holds counts, and the settings themselves when none does. Alternatives of
-	 * an alternative's settings are not asked for. A list that cannot be checked makes the condition broken.</p>
-	 *
-	 * @param settings the settings as the config has them
-	 * @return the alternatives in the config's order, empty when the settings hold no list
-	 */
-	default @NotNull List<Alternative<S>> alternatives(@NotNull S settings) {
-		return List.of();
 	}
 
 	/**

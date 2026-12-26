@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 /**
  * Requirements bound to a place: which types run, with which settings and parts, combined as the config says.
  */
-public sealed interface Check permits Check.All, Check.Any, Check.Choice, Check.Not, Check.Test, Check.Worded {
+public sealed interface Check permits Check.All, Check.Any, Check.Not, Check.Test, Check.When, Check.Worded {
 	/**
 	 * The texts the check's lines carry, by the path of each, such as {@code chat.requires[0].denied}, in the
 	 * config's order.
@@ -53,12 +53,12 @@ public sealed interface Check permits Check.All, Check.Any, Check.Choice, Check.
 		switch (check) {
 			case All all -> all.checks().forEach(part -> each(part, visitor));
 			case Any any -> any.checks().forEach(part -> each(part, visitor));
-			case Choice choice -> {
-				each(choice.otherwise(), visitor);
-				choice.options().forEach(option -> each(option.requires(), visitor));
-			}
 			case Not not -> each(not.check(), visitor);
 			case Test ignored -> {
+			}
+			case When when -> {
+				each(when.check(), visitor);
+				each(when.condition(), visitor);
 			}
 			case Worded worded -> each(worded.check(), visitor);
 		}
@@ -83,25 +83,6 @@ public sealed interface Check permits Check.All, Check.Any, Check.Choice, Check.
 	}
 
 	/**
-	 * A condition whose settings depend on who is checked: the last option whose list holds runs, or else the
-	 * condition with its own settings.
-	 *
-	 * @param options   the options in the config's order
-	 * @param otherwise the condition with its own settings
-	 */
-	record Choice(@NotNull List<Option> options, @NotNull Test otherwise) implements Check {
-	}
-
-	/**
-	 * One option of a {@link Choice}.
-	 *
-	 * @param requires the list that must hold
-	 * @param test     the condition with the settings the option has instead
-	 */
-	record Option(@NotNull Check requires, @NotNull Test test) {
-	}
-
-	/**
 	 * Holds when the check does not.
 	 *
 	 * @param path  the {@code not}'s path
@@ -120,6 +101,15 @@ public sealed interface Check permits Check.All, Check.Any, Check.Choice, Check.
 	 * @param run       runs the type on a situation
 	 */
 	record Test(@NotNull String path, @NotNull String condition, @NotNull List<Part<?>> parts, @NotNull Run run) implements Check {
+	}
+
+	/**
+	 * A line that counts only for whoever meets its {@code when}; for everyone else it is as if it were not written.
+	 *
+	 * @param condition what must hold for the line to count
+	 * @param check     the line itself
+	 */
+	record When(@NotNull Check condition, @NotNull Check check) implements Check {
 	}
 
 	/**

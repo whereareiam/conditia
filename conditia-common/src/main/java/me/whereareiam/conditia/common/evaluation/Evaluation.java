@@ -23,13 +23,15 @@ import java.util.concurrent.CompletionStage;
  * <p>A check that holds remembers the condition that decided it, with the reason its type gave on passing, so a
  * {@code not} around it fails with that condition and reason rather than with itself.</p>
  *
- * <p>A list that chooses a condition's settings decides nothing itself, so what its conditions record is not
- * recorded; the condition with the chosen settings is.</p>
+ * <p>A line whose {@code when} does not hold is skipped: a list, an {@code any} or a {@code not} goes on as if the
+ * line were not written, and is skipped itself when it holds nothing else. The {@code when} only
+ * chooses, so what its conditions record is not recorded.</p>
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Evaluation {
 	private static final Verdict PASSED = new Verdict.Passed();
 	private static final Result HELD = new Result.Held(Optional.empty(), List.of());
+	private static final Result SKIPPED = new Result.Skipped();
 
 	/**
 	 * Runs a check whose conditions all answer at once.
@@ -56,34 +58,24 @@ public final class Evaluation {
 	private static Result immediately(Check check, Situation situation) {
 		return switch (check) {
 			case Check.All all -> {
-				Result last = HELD;
-				List<Verdict.Recordable> recordings = new ArrayList<>();
+				List<Result.Held> held = new ArrayList<>();
 				for (Check each : all.checks()) {
-					last = immediately(each, situation);
-					if (!(last instanceof Result.Held held)) yield last;
-
-					recordings.addAll(held.recordings());
+					Result result = immediately(each, situation);
+					if (result instanceof Result.Refused) yield result;
+					if (result instanceof Result.Held one) held.add(one);
 				}
 
-				yield all.checks().size() == 1 ? last : new Result.Held(Optional.empty(), List.copyOf(recordings));
+				yield together(all, held);
 			}
 			case Check.Any any -> {
-				Result last = HELD;
+				List<Result> failures = new ArrayList<>();
 				for (Check each : any.checks()) {
-					last = immediately(each, situation);
-					if (!failed(last)) yield last;
+					Result result = immediately(each, situation);
+					if (decides(result)) yield result;
+					if (failed(result)) failures.add(result);
 				}
 
-				yield any.checks().size() == 1 ? last : failed(any);
-			}
-			case Check.Choice choice -> {
-				for (Check.Option option : choice.options().reversed()) {
-					Result chosen = immediately(option.requires(), situation);
-					if (chosen instanceof Result.Held) yield immediately(option.test(), situation);
-					if (!failed(chosen)) yield chosen;
-				}
-
-				yield immediately(choice.otherwise(), situation);
+				yield none(any, failures);
 			}
 			case Check.Not not -> negate(not, immediately(not.check(), situation));
 			case Check.Test test -> switch (test.run()) {
@@ -92,63 +84,86 @@ public final class Evaluation {
 				case Check.Deferred ignored -> new Result.Refused(new Verdict.Broken(test.path(), test.condition(),
 						new IllegalStateException("The type answers later, and the place needs its answer at once")));
 			};
+			case Check.When when -> {
+				Result condition = immediately(when.condition(), situation);
+
+				yield passed(condition) ? immediately(when.check(), situation) : skipped(condition);
+			}
 			case Check.Worded worded -> worded(worded, immediately(worded.check(), situation));
 		};
 	}
 
 	private static CompletionStage<Result> eventually(Check check, Situation situation) {
 		return switch (check) {
-			case Check.All all -> all(all, 0, HELD, List.of(), situation);
-			case Check.Any any -> any(any, 0, HELD, situation);
-			case Check.Choice choice -> choice(choice, choice.options().size() - 1, situation);
+			case Check.All all -> all(all, 0, List.of(), situation);
+			case Check.Any any -> any(any, 0, List.of(), situation);
 			case Check.Not not -> eventually(not.check(), situation).thenApply(result -> negate(not, result));
 			case Check.Test test -> switch (test.run()) {
 				case Check.Immediate immediate -> CompletableFuture.completedStage(immediate(test, immediate, situation));
 				case Check.Recording recording -> CompletableFuture.completedStage(recording(test, recording, situation));
 				case Check.Deferred deferred -> deferred(test, deferred, situation);
 			};
+			case Check.When when -> eventually(when.condition(), situation).thenCompose(condition -> passed(condition)
+					? eventually(when.check(), situation)
+					: CompletableFuture.completedStage(skipped(condition)));
 			case Check.Worded worded -> eventually(worded.check(), situation).thenApply(result -> worded(worded, result));
 		};
 	}
 
-	private static CompletionStage<Result> all(Check.All all, int index, Result last, List<Verdict.Recordable> recordings, Situation situation) {
-		List<Check> checks = all.checks();
-		if (index == checks.size())
-			return CompletableFuture.completedStage(checks.size() == 1 ? last : new Result.Held(Optional.empty(), recordings));
+	private static CompletionStage<Result> all(Check.All all, int index, List<Result.Held> held, Situation situation) {
+		if (index == all.checks().size()) return CompletableFuture.completedStage(together(all, held));
 
-		return eventually(checks.get(index), situation).thenCompose(result -> result instanceof Result.Held held
-				? all(all, index + 1, result, joined(recordings, held.recordings()), situation)
-				: CompletableFuture.completedStage(result));
+		return eventually(all.checks().get(index), situation).thenCompose(result -> switch (result) {
+			case Result.Held one -> all(all, index + 1, joined(held, one), situation);
+			case Result.Skipped ignored -> all(all, index + 1, held, situation);
+			case Result.Refused refused -> CompletableFuture.completedStage(refused);
+		});
 	}
 
-	private static List<Verdict.Recordable> joined(List<Verdict.Recordable> first, List<Verdict.Recordable> second) {
-		if (second.isEmpty()) return first;
+	private static CompletionStage<Result> any(Check.Any any, int index, List<Result> failures, Situation situation) {
+		if (index == any.checks().size()) return CompletableFuture.completedStage(none(any, failures));
 
-		List<Verdict.Recordable> joined = new ArrayList<>(first);
-		joined.addAll(second);
+		return eventually(any.checks().get(index), situation).thenCompose(result -> {
+			if (decides(result)) return CompletableFuture.completedStage(result);
+
+			return any(any, index + 1, failed(result) ? joined(failures, result) : failures, situation);
+		});
+	}
+
+	private static <T> List<T> joined(List<T> list, T last) {
+		List<T> joined = new ArrayList<>(list);
+		joined.add(last);
 
 		return List.copyOf(joined);
 	}
 
-	private static CompletionStage<Result> any(Check.Any any, int index, Result last, Situation situation) {
-		List<Check> checks = any.checks();
-		if (index == checks.size()) return CompletableFuture.completedStage(checks.size() == 1 ? last : failed(any));
+	// A list whose lines all held or were skipped.
+	private static Result together(Check.All all, List<Result.Held> held) {
+		if (held.isEmpty()) return all.checks().isEmpty() ? HELD : SKIPPED;
+		if (held.size() == 1) return held.getFirst();
 
-		return eventually(checks.get(index), situation).thenCompose(result -> failed(result)
-				? any(any, index + 1, result, situation)
-				: CompletableFuture.completedStage(result));
+		return new Result.Held(Optional.empty(), held.stream().flatMap(each -> each.recordings().stream()).toList());
 	}
 
-	private static CompletionStage<Result> choice(Check.Choice choice, int index, Situation situation) {
-		if (index < 0) return eventually(choice.otherwise(), situation);
+	// An `any` whose lines all failed or were skipped.
+	private static Result none(Check.Any any, List<Result> failures) {
+		if (failures.isEmpty()) return any.checks().isEmpty() ? HELD : SKIPPED;
 
-		Check.Option option = choice.options().get(index);
+		return failures.size() == 1 ? failures.getFirst() : failed(any);
+	}
 
-		return eventually(option.requires(), situation).thenCompose(result -> {
-			if (failed(result)) return choice(choice, index - 1, situation);
+	// Whether a line settles the `any` it is in: it held, or it is broken.
+	private static boolean decides(Result result) {
+		return !failed(result) && !(result instanceof Result.Skipped);
+	}
 
-			return result instanceof Result.Held ? eventually(option.test(), situation) : CompletableFuture.completedStage(result);
-		});
+	private static boolean passed(Result result) {
+		return !(result instanceof Result.Refused);
+	}
+
+	// What a line comes out as whose `when` did not hold; a broken `when` breaks the line.
+	private static Result skipped(Result condition) {
+		return failed(condition) ? SKIPPED : condition;
 	}
 
 	private static Result worded(Check.Worded worded, Result result) {
@@ -162,6 +177,7 @@ public final class Evaluation {
 			// What failed inside a not held only by failing, so it records nothing.
 			case Result.Refused(Verdict.Failed failed) -> new Result.Held(Optional.of(failed), List.of());
 			case Result.Refused refused -> refused;
+			case Result.Skipped skipped -> skipped;
 		};
 	}
 
@@ -244,6 +260,16 @@ public final class Evaluation {
 			@Override
 			public Verdict verdict() {
 				return recordings.isEmpty() ? PASSED : new Verdict.Passed(recordings);
+			}
+		}
+
+		/**
+		 * The check counts for nothing here, because of a {@code when} that did not hold.
+		 */
+		record Skipped() implements Result {
+			@Override
+			public Verdict verdict() {
+				return PASSED;
 			}
 		}
 
