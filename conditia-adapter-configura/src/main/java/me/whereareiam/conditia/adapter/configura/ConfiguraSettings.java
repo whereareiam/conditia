@@ -4,10 +4,10 @@ import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import com.fasterxml.jackson.databind.util.ClassUtil;
-import lombok.RequiredArgsConstructor;
 import me.whereareiam.conditia.SettingsReader;
 import me.whereareiam.conditia.model.Node;
 import org.jetbrains.annotations.NotNull;
@@ -22,9 +22,19 @@ import java.util.Optional;
  * type's {@code main()}, and a single value fills a list ({@code permission: chat.global} for a list of nodes). A
  * record downgraded to an older Java, a plain class there, is read the same, through its constructor.
  */
-@RequiredArgsConstructor
 public final class ConfiguraSettings implements SettingsReader {
 	private final ObjectMapper mapper;
+
+	/**
+	 * Reads settings as a Configura mapper reads configs, and the values of an enum in lower case too, as conditions
+	 * are written.
+	 *
+	 * @param mapper the mapper of the configs
+	 */
+	public ConfiguraSettings(@NotNull ObjectMapper mapper) {
+		this.mapper = mapper.copy();
+		this.mapper.setConfig(this.mapper.getDeserializationConfig().with(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS));
+	}
 
 	@Override
 	public <S> @NotNull S read(@NotNull Class<S> settings, @NotNull Node value, @NotNull Optional<String> main) {
