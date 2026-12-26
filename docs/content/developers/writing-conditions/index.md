@@ -51,6 +51,23 @@ A type that takes no settings reads its value as the parts: `above: [actor, targ
 | `not: {...}` or `not: [...]` | the condition, or the whole list, does not hold; when it fails, players are told why the condition inside held, such as the world they are in |
 | a host's word for named lists, such as `audience: moderator` | the named list holds, about the same parts |
 
+## Lines that count only for some
+
+A `when` beside a condition says for whom the line counts. For everyone else the line is skipped, as if it were not written:
+
+```yaml
+- cooldown: 5s
+  when: { permission: vip }
+- cooldown: 30s
+  when: { not: { permission: vip } }
+```
+
+Every line can have one, also an `any`, a `not` or a part's block. It takes one condition or a list, about the same parts as the line.
+
+- Each line is checked on its own, so keep the groups apart yourself, as the `not` does above. Someone who meets two of them has to meet both lines.
+- A skipped line does not satisfy the `any` it is in. An `any` or a `not` whose lines are all skipped is skipped too.
+- The conditions of a `when` only choose: they refuse nobody and record nothing, so a cooldown there never starts.
+
 ## Texts a host lets a line carry
 
 A host may let a line carry texts beside its condition, under words it names, such as what a player is told when the line denies:
@@ -76,5 +93,5 @@ A failure inside a block takes the text of the nearest line around it that has o
 
 Every problem names the config path, such as `commands.clear.requires[1].target[0].not`:
 
-- at startup: an unknown type, part or named list, a line of two conditions, a word's value that is no text, settings that cannot be read, a condition no part fits or one where several fit, or a condition that has to wait for a service at a place that needs its answer at once;
+- at startup: an unknown type, part or named list, a line of two conditions, a mistake in a `when`, a word's value that is no text, settings that cannot be read, a condition no part fits or one where several fit, or a condition that has to wait for a service at a place that needs its answer at once;
 - later: a condition whose type or named list was removed with its plugin denies everyone and is logged, until the plugin loads again.

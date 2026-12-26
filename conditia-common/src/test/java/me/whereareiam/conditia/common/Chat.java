@@ -1,19 +1,14 @@
 package me.whereareiam.conditia.common;
 
 import me.whereareiam.conditia.ConditionType;
-import me.whereareiam.conditia.model.Alternative;
 import me.whereareiam.conditia.model.Line;
-import me.whereareiam.conditia.model.Node;
 import me.whereareiam.conditia.model.NoSettings;
 import me.whereareiam.conditia.model.Part;
-import me.whereareiam.conditia.model.Requirements;
 import me.whereareiam.conditia.result.Outcome;
 import me.whereareiam.conditia.result.Reason;
 import me.whereareiam.conditia.testing.TestSettings;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,7 +27,6 @@ final class Chat {
 			.read(Permission.Settings.class, node -> new Permission.Settings(TestSettings.texts(node, "nodes")))
 			.read(Nearby.Settings.class, node -> new Nearby.Settings(Integer.parseInt(TestSettings.text(node, "blocks"))))
 			.read(Owns.Settings.class, node -> new Owns.Settings(TestSettings.texts(node, "products")))
-			.read(Quota.Settings.class, Quota::read)
 			.read(Broken.Settings.class, node -> new Broken.Settings(Boolean.parseBoolean(TestSettings.text(node, "late"))));
 
 	private Chat() {
@@ -246,58 +240,6 @@ final class Chat {
 
 		public void record(@NotNull Player player, @NotNull NoSettings settings, @NotNull Line line) {
 			used.add(player.name() + "@" + line.getPath());
-		}
-	}
-
-	// Holds while the player used its line fewer times than allowed; `others` allow whoever meets a list another number.
-	static final class Quota implements ConditionType.Recording<Player, Quota.Settings> {
-		final Map<String, Integer> used = new HashMap<>();
-
-		record Settings(int uses, List<Other> others) {
-		}
-
-		record Other(Requirements requires, int uses) {
-		}
-
-		static Settings read(Node node) {
-			if (!(node instanceof Node.Mapping mapping) || !mapping.entries().containsKey("others"))
-				return new Settings(Integer.parseInt(TestSettings.text(node, "uses")), List.of());
-
-			List<Other> others = new ArrayList<>();
-			for (Node other : ((Node.Sequence) mapping.entries().get("others")).items())
-				others.add(new Other(Requirements.of(((Node.Mapping) other).entries().get("requires")), Integer.parseInt(TestSettings.text(other, "uses"))));
-
-			return new Settings(Integer.parseInt(TestSettings.text(node, "uses")), others);
-		}
-
-		public @NotNull String name() {
-			return "quota";
-		}
-
-		public @NotNull Class<Player> subject() {
-			return Player.class;
-		}
-
-		public @NotNull Class<Settings> settings() {
-			return Settings.class;
-		}
-
-		public @NotNull List<Alternative<Settings>> alternatives(@NotNull Settings settings) {
-			List<Alternative<Settings>> alternatives = new ArrayList<>();
-			for (int index = 0; index < settings.others().size(); index++) {
-				Other other = settings.others().get(index);
-				alternatives.add(Alternative.of("others[" + index + "].requires", other.requires(), new Settings(other.uses(), List.of())));
-			}
-
-			return alternatives;
-		}
-
-		public @NotNull Outcome holds(@NotNull Player player, @NotNull Settings settings, @NotNull Line line) {
-			return Outcome.when(used.getOrDefault(player.name() + "@" + line.getPath(), 0) < settings.uses());
-		}
-
-		public void record(@NotNull Player player, @NotNull Settings settings, @NotNull Line line) {
-			used.merge(player.name() + "@" + line.getPath(), 1, Integer::sum);
 		}
 	}
 }

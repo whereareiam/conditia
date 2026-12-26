@@ -33,7 +33,6 @@ class DefaultConditionsTest {
 	private static final Player RECIPIENT = new Player("recipient", Set.of("chat.receive"), 40);
 
 	private final Chat.Once once = new Chat.Once();
-	private final Chat.Quota quota = new Chat.Quota();
 	private Conditions conditions;
 
 	@BeforeEach
@@ -53,7 +52,6 @@ class DefaultConditionsTest {
 		conditions.register(new Chat.Faulty());
 		conditions.register(new Chat.Closed());
 		conditions.register(once);
-		conditions.register(quota);
 	}
 
 	@Test
@@ -280,70 +278,99 @@ class DefaultConditionsTest {
 	}
 
 	@Test
-	void alternative_WhoseListHolds_GivesTheSettings_AndTheLastOneCounts() {
-		Place none = place("- quota: { uses: 0, others: [{ requires: [permission: chat.admin], uses: 1 }] }");
-		Place last = place("""
-				- quota:
-				    uses: 0
-				    others:
-				      - { requires: [permission: chat.global], uses: 0 }
-				      - { requires: [permission: chat.global], uses: 1 }
-				      - { requires: [permission: chat.admin], uses: 0 }
+	void when_ThatDoesNotHold_SkipsTheLine() {
+		for (String line : List.of("closed:", "any: [closed:]", "not: { permission: chat.global }", "recipient: [closed:]")) {
+			assertTrue(check("- " + line + "\n  when: { permission: chat.admin }").passed(), line);
+			assertTrue(check(place("- " + line + "\n  when: [permission: chat.admin]")).passed(), line);
+		}
+	}
+
+	@Test
+	void when_ThatHolds_LetsTheLineCount_WithItsTexts() {
+		String requires = "- closed:\n  when: { permission: chat.global }\n  denied: \"Closed for you.\"";
+
+		assertEquals("Closed for you.", assertFailed("chat.requires[0].closed", "closed", check(requires)).wording().get("denied"));
+		assertFailed("chat.requires[0].closed", "closed", check(place(requires)));
+	}
+
+	@Test
+	void when_TheLinesOfOneGroupEach_OnlyTheirOwnCountsAndRecords() {
+		Place place = place("""
+				- once:
+				  when: { permission: chat.global }
+				- once:
+				  when: { not: { permission: chat.global } }
 				""");
 
-		assertFailed("chat.requires[0].quota", "quota", check(none));
-		assertTrue(check(last).passed());
-	}
-
-	@Test
-	void alternative_RecordsOnTheConditionsLine_WithoutWhatItsListRecords() {
-		Place place = place("- quota: { uses: 0, others: [{ requires: [once:], uses: 1 }] }");
-
 		Verdict.Passed passed = assertInstanceOf(Verdict.Passed.class, check(place));
+
+		assertEquals(List.of("chat.requires[0].once"), passed.recordings().stream().map(Verdict.Recordable::path).toList());
 		passed.record();
-
-		assertEquals(Map.of("sender@chat.requires[0].quota", 1), quota.used);
-		assertEquals(Set.of(), once.used);
-		assertFailed("chat.requires[0].quota", "quota", check(place));
+		assertFailed("chat.requires[0].once", "once", check(place));
 	}
 
 	@Test
-	void alternative_AsksAboutTheConditionsPart() {
-		assertTrue(check("- recipient: [quota: { uses: 0, others: [{ requires: [permission: chat.receive], uses: 1 }] }]").passed());
-		assertTrue(check("- quota: { uses: 0, of: recipient, others: [{ requires: [permission: chat.receive], uses: 1 }] }").passed());
+	void when_RecordsNothingItself() {
+		Verdict.Passed passed = assertInstanceOf(Verdict.Passed.class, check(place("- permission: chat.global\n  when: { once: }")));
+
+		assertEquals(List.of(), passed.recordings());
 	}
 
 	@Test
-	void alternative_AtAPlaceThatWaits_TakesATypeThatAnswersLater() {
-		DeferredPlace place = deferred("- quota: { uses: 0, others: [{ requires: [not: { owns: vip }], uses: 1 }] }");
+	void when_ASkippedLineNeitherSatisfiesAnAnyNorFailsANot() {
+		String skipped = "{ permission: chat.global, when: { permission: chat.admin } }";
 
-		assertTrue(check(place).passed());
+		for (Verdict verdict : List.of(check("- any: [" + skipped + ", closed:]"), check(place("- any: [" + skipped + ", closed:]"))))
+			assertFailed("chat.requires[0].any[1].closed", "closed", verdict);
+		for (String requires : List.of("- any: [" + skipped + "]", "- not: " + skipped, "- not: [" + skipped + ", closed:]")) {
+			assertTrue(check(requires).passed(), requires);
+			assertTrue(check(place(requires)).passed(), requires);
+		}
 	}
 
 	@Test
-	void alternative_WhoseListCannotBeBound_NamesItsPath() {
-		ConditionException exception = assertThrows(ConditionException.class, () ->
-				place("- quota: { uses: 0, others: [{ requires: [verified: true], uses: 1 }] }"));
-
-		assertEquals("chat.requires[0].quota.others[0].requires[0].verified", exception.getPath());
+	void when_InsideABlock_IsAboutTheBlocksPart() {
+		assertFailed("chat.requires[0].recipient[0].closed", "closed", check("- recipient: [{ closed: , when: { permission: chat.receive } }]"));
+		assertTrue(check("- recipient: [{ closed: , when: { permission: chat.global } }]").passed());
 	}
 
 	@Test
-	void alternative_WhoseListIsBroken_BreaksTheCondition() {
-		Verdict atOnce = check(place("- quota: { uses: 1, others: [{ requires: [faulty:], uses: 1 }] }"));
-		Verdict later = check("- quota: { uses: 1, others: [{ requires: [broken: true], uses: 1 }] }");
+	void when_TakesATypeThatAnswersLater_OnlyAtAPlaceThatWaits() {
+		String requires = "- closed:\n  when: { owns: vip }";
 
-		assertEquals("chat.requires[0].quota.others[0].requires[0].faulty", assertInstanceOf(Verdict.Broken.class, atOnce).path());
-		assertEquals("chat.requires[0].quota.others[0].requires[0].broken", assertInstanceOf(Verdict.Broken.class, later).path());
+		assertTrue(check(requires).passed());
+		assertEquals("chat.requires[0].when.owns", assertThrows(ConditionException.class, () -> place(requires)).getPath());
 	}
 
 	@Test
-	void alternative_ListsItsConditionsWithTheCondition() {
-		DeferredPlace place = deferred("- quota: { uses: 0, others: [{ requires: [permission: chat.global], uses: 1 }] }");
+	void when_ThatCannotBeBound_NamesItsPath() {
+		assertEquals("chat.requires[0].when.verified",
+				assertThrows(ConditionException.class, () -> deferred("- closed:\n  when: { verified: true }")).getPath());
+		assertEquals("chat.requires[0].when",
+				assertThrows(ConditionException.class, () -> deferred("- closed:\n  when: vip")).getPath());
+		assertEquals("chat.requires[0]",
+				assertThrows(ConditionException.class, () -> deferred("- when: { permission: chat.global }")).getPath());
+	}
 
-		assertEquals(List.of(Map.entry("chat.requires[0].quota", "quota"),
-						Map.entry("chat.requires[0].quota.others[0].requires[0].permission", "permission")),
-				List.copyOf(place.conditions().entrySet()));
+	@Test
+	void when_ThatIsBroken_BreaksTheLine() {
+		assertEquals("chat.requires[0].when.faulty",
+				assertInstanceOf(Verdict.Broken.class, check(place("- permission: chat.global\n  when: { faulty: }"))).path());
+		assertEquals("chat.requires[0].when.broken",
+				assertInstanceOf(Verdict.Broken.class, check("- permission: chat.global\n  when: { broken: true }")).path());
+	}
+
+	@Test
+	void when_ListsItsConditionsWithTheLines() {
+		assertEquals(List.of(Map.entry("chat.requires[0].closed", "closed"), Map.entry("chat.requires[0].when.permission", "permission")),
+				List.copyOf(deferred("- closed:\n  when: { permission: chat.global }").conditions().entrySet()));
+	}
+
+	@Test
+	void when_IsNoNameForATypeOrAPart() {
+		assertThrows(IllegalArgumentException.class, () -> conditions.register(new Named("when")));
+		assertThrows(ConditionException.class, () ->
+				conditions.deferredPlace("chat.requires", yaml("[]"), me.whereareiam.conditia.model.Part.of("when", Player.class)));
 	}
 
 	@Test

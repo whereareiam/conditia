@@ -17,9 +17,10 @@ import java.util.Set;
  */
 public final class Registrations {
 	/**
-	 * The words of a condition's line that are Conditia's own: combinations and the parts a condition is about.
+	 * The words of a condition's line that are Conditia's own: combinations, the parts a condition is about, and whom
+	 * the line counts for.
 	 */
-	public static final Set<String> RESERVED = Set.of("any", "not", "of");
+	public static final Set<String> RESERVED = Set.of("any", "not", "of", "when");
 
 	private final Set<String> reserved;
 	private final Map<String, Entry<ConditionType<?>>> types = new LinkedHashMap<>();

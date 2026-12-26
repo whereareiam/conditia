@@ -109,14 +109,6 @@ class ConditiaFeatureTest {
 	}
 
 	@Test
-	void settings_ReadListsOfTheirOwn() {
-		Quota quota = settings.read(Quota.class, node("{ limit: 3, others: [ { requires: [ { permission: vip } ], limit: 10 } ] }"), Optional.of("limit"));
-
-		assertEquals(read("requires: [ { permission: vip } ]").requires, quota.others().getFirst().requires());
-		assertEquals(10, quota.others().getFirst().limit());
-	}
-
-	@Test
 	void bareValue_ForSeveralComponentsWithoutMain_IsRefused() {
 		assertThrows(IllegalArgumentException.class, () -> settings.read(Cooldown.class, node("10s"), Optional.empty()));
 	}
@@ -152,11 +144,6 @@ class ConditiaFeatureTest {
 	}
 
 	record Wait(int length, TimeUnit unit) {
-	}
-
-	record Quota(int limit, List<Other> others) {
-		record Other(Requirements requires, int limit) {
-		}
 	}
 
 	// A record as a downgrade to an older Java leaves it: a final class whose one constructor takes its property.
