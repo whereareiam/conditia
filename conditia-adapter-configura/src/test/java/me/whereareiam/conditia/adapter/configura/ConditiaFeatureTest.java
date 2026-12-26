@@ -23,6 +23,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import static me.whereareiam.conditia.testing.TestRequirements.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -102,6 +103,12 @@ class ConditiaFeatureTest {
 	}
 
 	@Test
+	void settings_ReadAnEnumInAnyCase() {
+		assertEquals(TimeUnit.HOURS, settings.read(Wait.class, node("{ length: 2, unit: hours }"), Optional.empty()).unit());
+		assertEquals(TimeUnit.HOURS, settings.read(Wait.class, node("{ length: 2, unit: HOURS }"), Optional.empty()).unit());
+	}
+
+	@Test
 	void bareValue_ForSeveralComponentsWithoutMain_IsRefused() {
 		assertThrows(IllegalArgumentException.class, () -> settings.read(Cooldown.class, node("10s"), Optional.empty()));
 	}
@@ -134,6 +141,9 @@ class ConditiaFeatureTest {
 	}
 
 	record Cooldown(Duration duration, String group) {
+	}
+
+	record Wait(int length, TimeUnit unit) {
 	}
 
 	// A record as a downgrade to an older Java leaves it: a final class whose one constructor takes its property.
